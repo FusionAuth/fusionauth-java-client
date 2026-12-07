@@ -426,7 +426,7 @@ public enum LambdaType {
       "    // We'll sort the array by descending size and then grab the largest one.\n" +
       "    const images = linkedInUser.profilePicture['displayImage~'].elements || [];\n" +
       "    images.sort(function(a, b) {\n" +
-      "      return b.data[\\\"com.linkedin.digitalmedia.mediaartifact.StillImage\\\"].displaySize.width - a.data[\\\"com.linkedin.digitalmedia.mediaartifact.StillImage\\\"].displaySize.width;\n" +
+      "      return b.data[\"com.linkedin.digitalmedia.mediaartifact.StillImage\"].displaySize.width - a.data[\"com.linkedin.digitalmedia.mediaartifact.StillImage\"].displaySize.width;\n" +
       "    });\n" +
       "    if (images.length > 0) {\n" +
       "      user.imageUrl = images[0].identifiers[0].identifier;\n" +
