@@ -1,5 +1,5 @@
 /*
- * Copyright (c) 2024, FusionAuth, All Rights Reserved
+ * Copyright (c) 2024-2026, FusionAuth, All Rights Reserved
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -27,7 +27,7 @@ import io.fusionauth.domain.util.Normalizer;
  * @author Daniel DeGroff
  */
 public class SystemTrustedProxyConfiguration {
-  public SystemTrustedProxyConfigurationPolicy trustPolicy = SystemTrustedProxyConfigurationPolicy.All;
+  public SystemTrustedProxyConfigurationPolicy trustPolicy = SystemTrustedProxyConfigurationPolicy.OnlyConfigured;
 
   public List<String> trusted = new ArrayList<>();
 
