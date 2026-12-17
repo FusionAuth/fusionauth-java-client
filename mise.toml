@@ -1,0 +1,4 @@
+[tools]
+# This library must be compiled with Java 8. Using Zulu because Temurin does not publish Java 8 builds for macOS on Apple Silicon.
+# Specifying the full version because Mise has problems resolving partial version specifiers.
+java = "zulu-8.98.0.111"

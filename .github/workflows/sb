@@ -1,0 +1,113 @@
+#!/bin/bash
+
+#
+# Copyright (c) 2026, FusionAuth, All Rights Reserved
+#
+
+# Just a modification to the sb command to:
+# 1) Use Mise to install Java 21 for Savant to run with
+# 2) Use the Java versions in a Savant project to populate org.savantbuild.plugin.java.properties
+# This done with a derived .savant/savant directory in the project that should be gitignored
+
+# If mise is not installed, or SKIP_SAVANT_MISE is set, continue on as normal
+if [[ -z "${SKIP_SAVANT_MISE:-}" ]] && command -v mise > /dev/null 2>&1; then
+  # Look for a mise.toml in the current directory or any parent directory up to the root
+  PROJECT_DIR="${PWD}"
+  while [[ ! -f "${PROJECT_DIR}/mise.toml" && ${PROJECT_DIR} != "/" ]]; do
+    PROJECT_DIR="$(dirname "${PROJECT_DIR}")"
+  done
+  if [[ -f "${PROJECT_DIR}/mise.toml" ]]; then
+    # Since mise derives its config from XDG_CONFIG_HOME, before we change XDG_CONFIG_HOME to influence
+    # Savant, we preserve this variable before changing XDG_CONFIG_HOME
+    export MISE_CONFIG_DIR="${MISE_CONFIG_DIR:-${XDG_CONFIG_HOME:-${HOME}/.config}/mise}"
+    # This is how we override Savant 2.2's config directory
+    export XDG_CONFIG_HOME="${PWD}/.savant"
+    SAVANT_CONFIG_DIR="${XDG_CONFIG_HOME}/savant"
+    mkdir -p "${SAVANT_CONFIG_DIR}"
+    # No need to change this file, it's global and that's fine, just symlink it
+    if [[ ! -L "${SAVANT_CONFIG_DIR}/config.properties" ]]; then
+      ln -s "${HOME}/.config/savant/config.properties" "${SAVANT_CONFIG_DIR}"
+    fi
+    mkdir -p "${SAVANT_CONFIG_DIR}/plugins"
+
+    # For Groovy, we are not changing it often, so just symlink it/use the system version
+    if [[ ! -L "${SAVANT_CONFIG_DIR}/plugins/org.savantbuild.plugin.groovy.properties" ]]; then
+      ln -s "${HOME}/.config/savant/plugins/org.savantbuild.plugin.groovy.properties" "${SAVANT_CONFIG_DIR}/plugins"
+    fi
+
+    # Now comes the Java part
+    # Fail early if project tools are missing, since mise ls only reports install paths for installed tools
+    if ! MISSING_TOOLS=$(mise ls --current --missing --no-header 2>&1); then
+      echo "${MISSING_TOOLS}"
+      echo "Failed to check the tools in [${PROJECT_DIR}/mise.toml] with mise"
+      exit 1
+    fi
+    if [[ -n ${MISSING_TOOLS} ]]; then
+      echo "${MISSING_TOOLS}"
+      echo "The tools above from [${PROJECT_DIR}/mise.toml] are not installed. Run [mise install] and try again"
+      exit 1
+    fi
+
+    # Regenerate the Java plugin properties if the project's Java versions have changed
+    # This will tell Savant where the Mise installed JDK lives
+    JAVA_PROPERTIES_FILE="${SAVANT_CONFIG_DIR}/plugins/org.savantbuild.plugin.java.properties"
+    JAVA_PROPERTIES=""
+    if ! JAVA_INSTALLS=$(set -o pipefail; mise ls --current --json java | jq -r '.[] | "\(.version)=\(.install_path)"'); then
+      echo "Failed to resolve project Java installations. Ensure jq is installed and [mise ls --current --json java] succeeds" >&2
+      exit 1
+    fi
+    while IFS='=' read -r version path; do
+      [[ -z ${version} ]] && continue
+      version="${version##*-}"           # strip vendor prefix (e.g. temurin-25.0.1+8)
+      [[ ${version} == 1.* ]] && version="${version#1.}" # 1.8.0 -> 8.0
+      version="${version%%[.+]*}"
+      [[ ${version} == 8 ]] && version="1.8"
+      JAVA_PROPERTIES+="${version}=${path}"$'\n'
+    done <<< "${JAVA_INSTALLS}"
+    if [[ ! -f ${JAVA_PROPERTIES_FILE} || ${JAVA_PROPERTIES%$'\n'} != "$(cat "${JAVA_PROPERTIES_FILE}")" ]]; then
+      printf '%s' "${JAVA_PROPERTIES}" > "${JAVA_PROPERTIES_FILE}"
+    fi
+  fi
+
+  # Savant always needs java 21 to run, even if the project is being compiled with Java 25
+  if ! JAVA_HOME=$(mise where java@temurin-21 2>/dev/null); then
+    if ! MISE_INSTALL_OUTPUT=$(mise install java@temurin-21 2>&1); then
+      echo "${MISE_INSTALL_OUTPUT}"
+      echo "Failed to install Java [temurin-21] with mise, which Savant requires"
+      exit 1
+    fi
+    JAVA_HOME=$(mise where java@temurin-21) || exit 1
+  fi
+
+  if [[ -z ${JAVA_HOME} ]]; then
+    echo "Unable to locate Java [temurin-21] with mise. Run [mise install java@temurin-21] and try again"
+    exit 1
+  fi
+fi
+
+# Move to the correct location
+SOURCE="${BASH_SOURCE[0]}"
+while [[ -h ${SOURCE} ]]; do # resolve $SOURCE until the file is no longer a symlink
+  SCRIPT_DIR="$(cd -P "$(dirname "${SOURCE}")" >/dev/null && pwd)"
+  SOURCE="$(readlink "${SOURCE}")"
+  [[ ${SOURCE} != /* ]] && SOURCE="${SCRIPT_DIR}/${SOURCE}" # if $SOURCE was a relative symlink, we need to resolve it relative to the path where the symlink file was located
+done
+HOME_DIR="$(cd -P "$(dirname "${SOURCE}")/.." > /dev/null && pwd)"
+
+CLASSPATH=
+for f in "${HOME_DIR}"/lib/*; do
+  CLASSPATH=${CLASSPATH}:${f}
+done
+
+if [[ $(uname -a | grep -i cygwin) != "" ]]; then
+  CLASSPATH=$(cygpath -wp "${CLASSPATH}")
+  HOME_DIR=$(cygpath -wa "${HOME_DIR}")
+fi
+
+JVM_ARGS=""
+if [[ ${#} -gt 1 && ${1} == "--suspend" ]]; then
+  JVM_ARGS="-agentlib:jdwp=transport=dt_socket,server=y,suspend=y,address=8000"
+fi
+
+# shellcheck disable=SC2068
+exec "${JAVA_HOME}/bin/java" ${JVM_ARGS} -cp "${CLASSPATH}" org.savantbuild.runtime.Main ${@}
